@@ -32,9 +32,10 @@ OFF_KEYS = ("offtarget", "off_target", "off", "offtarget_risk", "off_target_risk
             "cfd", "cfd_score", "specificity")
 ED_KEYS = ("editor", "be", "base_editor", "enzyme")
 PAM_KEYS = ("pam", "pam_variant", "cas", "cas9")
-POS_KEYS = ("position", "pos", "target_position", "t", "protospacer_pos")
-LIST_KEYS = ("front", "designs", "pareto", "pareto_front", "solutions",
-             "non_dominated", "members")
+POS_KEYS = ("position", "pos", "target_pos", "target_position", "t",
+            "protospacer_pos")   # target_pos is design_space.Design's own name
+LIST_KEYS = ("candidates", "front", "designs", "pareto", "pareto_front", "solutions",
+             "non_dominated", "members", "all_designs", "enumerated", "feasible")
 
 PURITY_THRESHOLD = 0.50
 
@@ -106,10 +107,38 @@ def front2(ds):
     return [d for d in ds if not any(dom2(o, d) for o in ds if o is not d)]
 
 
+def dom3(a, b):
+    """Dominance on (efficiency up, purity up, off-target RISK down).
+
+    The earlier version of this script had no such function: its "Three objectives" column
+    reported len(ds), the raw candidate count, so it compared the full candidate list
+    against a two-objective front while labelling the first column as a front. The
+    invariance figures were unaffected -- they compare a maximum over all candidates
+    against a maximum on the two-objective set, which is the structural claim -- but the
+    set-size line was not a three-objective result and must not be quoted as one.
+    """
+    ao, bo = a.get("off"), b.get("off")
+    if ao is None or bo is None:
+        return dom2(a, b)
+    ge = a["eff"] >= b["eff"] and a["pur"] >= b["pur"] and ao <= bo
+    gt = a["eff"] > b["eff"] or a["pur"] > b["pur"] or ao < bo
+    return ge and gt
+
+
+def front3(ds):
+    return [d for d in ds if not any(dom3(o, d) for o in ds if o is not d)]
+
+
 def main():
     if len(sys.argv) < 2:
         raise SystemExit(__doc__)
     direct = load(sys.argv[1])
+    if not direct:
+        raise SystemExit(
+            f"no loci with both efficiency and purity were read from {sys.argv[1]}.\n"
+            f"This script looks for a per-locus list under one of: {', '.join(LIST_KEYS)}, "
+            f"and within it fields naming efficiency and purity.\n"
+            f"Check that the file is a per-locus design dump and not a summary.")
     O = []
     w = O.append
     w("# Run comparison and two-objective ablation\n")
@@ -119,13 +148,46 @@ def main():
     best_pur3, best_pur2, best_eff3, best_eff2 = [], [], [], []
     low3 = low2 = 0
     sizes3, sizes2 = [], []
+    n_cand = 0
+    sizes_cand = []
+    no_off = 0
     for lid, ds in direct.items():
-        f2 = front2(ds)
-        n3 += len(ds); n2 += len(f2)
-        sizes3.append(len(ds)); sizes2.append(len(f2))
-        b3, b2 = max(d["pur"] for d in ds), max(d["pur"] for d in f2)
+        if any(d.get("off") is None for d in ds):
+            no_off += 1
+        f3, f2 = front3(ds), front2(ds)
+        # Three properties of dominance, not of this panel. If any fails, the fronts are
+        # computed wrongly and nothing below should be reported.
+        #   (a) adding an objective can only ADD non-dominated points
+        #   (b) the highest-purity design survives on every front
+        #   (c) the LOWEST-risk design survives on the three-objective front
+        # Only (c) is sensitive to the direction of the off-target axis: with continuous
+        # values exact ties are vanishingly rare, so (a) and (b) hold whichever way the
+        # comparison points, and neither would catch a flipped sign.
+        k3 = {id(d) for d in f3}
+        assert all(id(d) in k3 for d in f2), (
+            f"locus {lid}: the two-objective set is not contained in the three-objective "
+            f"set. Adding an objective cannot remove a non-dominated design, so dom3 or "
+            f"the off-target direction is wrong.")
+        mp = max(d["pur"] for d in ds)
+        assert abs(max(d["pur"] for d in f3) - mp) < 1e-12 and \
+               abs(max(d["pur"] for d in f2) - mp) < 1e-12, (
+            f"locus {lid}: the highest-purity candidate is missing from a front. It can "
+            f"only be dominated by a design of equal purity, so a front that drops it is "
+            f"computed wrongly.")
+        offs = [d["off"] for d in ds if d.get("off") is not None]
+        if offs and len(offs) == len(ds):
+            lo = min(offs)
+            assert abs(min(d["off"] for d in f3) - lo) < 1e-12, (
+                f"locus {lid}: the lowest off-target-risk candidate is not on the "
+                f"three-objective front. Off-target is a RISK and lower is better, so that "
+                f"design can only be dominated by one of equal risk. This is the signature "
+                f"of a flipped comparison on the off-target axis.")
+        n_cand += len(ds); sizes_cand.append(len(ds))
+        n3 += len(f3); n2 += len(f2)
+        sizes3.append(len(f3)); sizes2.append(len(f2))
+        b3, b2 = max(d["pur"] for d in f3), max(d["pur"] for d in f2)
         best_pur3.append(b3); best_pur2.append(b2)
-        best_eff3.append(max(d["eff"] for d in ds))
+        best_eff3.append(max(d["eff"] for d in f3))
         best_eff2.append(max(d["eff"] for d in f2))
         low3 += b3 < PURITY_THRESHOLD
         low2 += b2 < PURITY_THRESHOLD
@@ -134,6 +196,13 @@ def main():
     w(f"## Dropping the off-target objective ({os.path.basename(sys.argv[1])}, {L} loci)\n")
     w("Same candidates, same efficiency and purity models. The only change is that "
       "dominance is computed on two objectives instead of three.\n")
+    if no_off:
+        w(f"\n> **{no_off} of {L} loci carry no off-target value.** Dominance there falls "
+          f"back to two objectives, so the three-objective column is not a clean "
+          f"three-objective result. Fix the input before quoting it.\n")
+    w(f"\nCandidate designs scored: {n_cand} ({n_cand / L:.2f} per locus, median "
+      f"{stats.median(sizes_cand):.1f}). Both columns below are non-dominated SETS drawn "
+      f"from these.\n")
     w("\n| Quantity | Three objectives | Two objectives |")
     w("| --- | --- | --- |")
     w(f"| Designs on the set | {n3} | {n2} |")

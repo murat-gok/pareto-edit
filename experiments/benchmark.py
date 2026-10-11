@@ -4,7 +4,7 @@ experiments/benchmark.py
 PARETO-EDIT Phase-4 benchmark harness.
 
 Produces the paper's core results table:
-  methods  : NSGA-II, CPO-GWO, weighted-sum, random search
+  methods  : NSGA-II, NSGA-III, weighted-sum, epsilon-constraint, Pareto filter, random search
   problems : a reproducible SNV suite (CBE + ABE chemistries)
   seeds    : 30 (matching the author's prior swarm-benchmark protocol)
   regimes  : "small"  -> exact recovery vs exhaustive ground truth
@@ -181,8 +181,12 @@ def evaluate_run(regime, problem_name, method, snv, oracle, seed, gt_designs, gt
 # Benchmark driver
 # --------------------------------------------------------------------------- #
 
-#METHODS = ["NSGA-II", "CPO-GWO", "WeightedSum", "EpsilonConstraint", "ParetoFilter", "Random"]
-METHODS = ["NSGA-II", "NSGA-III", "CPO-GWO", "WeightedSum", "EpsilonConstraint", "ParetoFilter", "Random"]
+# CPO-GWO is implemented (optimizers/cpo_gwo.py) but is no longer part of the reported
+# benchmark: it was an applied comparator whose removal left every conclusion unchanged, so
+# carrying it only invited the question of why it was there. Restore it here and in the
+# manuscript together if you reinstate it -- note that the Nemenyi critical difference depends
+# on the method count (k=6: CD=0.49, k=7: CD=0.58 at N=240, alpha=0.05).
+METHODS = ["NSGA-II", "NSGA-III", "WeightedSum", "EpsilonConstraint", "ParetoFilter", "Random"]
 
 def run_regime(regime: str, problems, seeds: List[int], oracle, budget: int,
                enumerate_gt: bool) -> List[Record]:

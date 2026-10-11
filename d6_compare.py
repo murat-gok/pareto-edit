@@ -58,7 +58,8 @@ PUR_KEYS = ("purity", "pur", "bystander_purity", "product_purity", "pred_purity"
 OFF_KEYS = ("offtarget", "off_target", "off", "offtarget_risk", "cfd", "cfd_score")
 ED_KEYS = ("editor", "be", "base_editor", "enzyme")
 PAM_KEYS = ("pam", "pam_variant", "cas", "cas9")
-POS_KEYS = ("position", "pos", "target_position", "protospacer_pos")
+POS_KEYS = ("position", "pos", "target_pos", "target_position",
+            "protospacer_pos")   # target_pos is design_space.Design's own name
 
 TOPK = 5
 SEED = 0
@@ -456,6 +457,7 @@ def main():
         out.append("\n| Minimum efficiency | Loci | Median candidates kept | "
                    "Within-locus median rho | Negative |")
         out.append("| --- | --- | --- | --- | --- |")
+        sweep = {}
         for thr in (0.0, 0.05, 0.20, 0.50):
             rs, kept = [], []
             for ds in cands.values():
@@ -468,51 +470,55 @@ def main():
                     kept.append(len(sub))
             if rs:
                 nneg = sum(1 for r in rs if r < 0)
+                sweep[thr] = (stats.median(rs), nneg / len(rs), stats.median(kept))
                 out.append(f"| {thr:g} | {len(rs)} | {stats.median(kept):.0f} | "
                            f"{stats.median(rs):+.3f} | {nneg}/{len(rs)} "
                            f"({100 * nneg / len(rs):.0f}%) |")
             else:
                 out.append(f"| {thr:g} | 0 | — | — | — |")
-        out.append("\nIf the correlation falls toward zero or turns negative as the threshold "
-                   "rises, the positive value over all candidates was an artifact of "
-                   "unusable placements and the trade-off framing survives for the designs "
-                   "that matter. If it stays positive among actionable designs, it is real.")
-        if med < -0.2:
-            out.append("\n**The premise holds.** Report the within-locus median and the "
-                       "fraction of loci with a negative correlation, and say explicitly "
-                       "that the pooled figure is confounded by between-locus editability. "
-                       "Reporting both, with that explanation, is stronger than reporting "
-                       "either alone — it shows you understood the structure of your own "
-                       "data.")
-        elif med < 0:
-            out.append("\n**The premise holds weakly.** The conflict is real but mild on "
-                       "average. Soften \"these objectives conflict\" to something the data "
-                       "supports, such as that they conflict at a substantial minority of "
-                       "loci, and lead with the dominance results instead — those do not "
-                       "depend on correlation at all.")
+        out.append("\nIf the correlation falls toward zero or turns negative as the "
+                   "threshold rises, the positive value over all candidates was an artifact "
+                   "of unusable placements and the trade-off framing survives for the "
+                   "designs that matter. If it stays positive among actionable designs, it "
+                   "is real.\n")
+
+        raw = sweep.get(0.0, (med, 0, 0))[0]
+        act = sweep.get(0.05, (None,))[0]
+        top = sweep.get(0.50, (None,))[0]
+        out.append("\n### What to write\n")
+        if act is None or top is None:
+            out.append("Not enough actionable designs to judge; report the sweep as it stands.")
+        elif top < -0.15 and raw > 0.2:
+            out.append(
+                f"**The trade-off is specific to the designs that matter, and that is what "
+                f"to claim.** Over all placements the association is positive ({raw:+.3f}), "
+                f"but that reflects the many placements leaving the target base outside the "
+                f"editing window, which score poorly on both axes at once. It weakens among "
+                f"actionable designs ({act:+.3f} at efficiency 0.05) and reverses among the "
+                f"most efficient ones ({top:+.3f} at 0.50), where the choice is actually "
+                f"made.\n")
+            out.append(
+                "Do not write that efficiency and purity conflict in general -- your own "
+                "data contradicts it and a reviewer who recomputes this will see it. Write "
+                "that they conflict among high-efficiency designs, publish this sweep, and "
+                "say plainly that the unfiltered correlation is positive and why. A paper "
+                "that reports the gradient and explains it is far harder to attack than one "
+                "that asserts a trade-off, and the gradient is itself a result: it tells a "
+                "designer that the choice only becomes a trade-off once they restrict to "
+                "designs worth using.")
+        elif top < 0:
+            out.append(
+                f"**Scope the claim to high-efficiency designs.** The association runs from "
+                f"{raw:+.3f} over all placements to {top:+.3f} among the most efficient. The "
+                f"conflict is real only at the top end; say so, publish the sweep, and drop "
+                f"any general claim that the two objectives conflict.")
         else:
             out.append(
-                "\n**No negative trend, even within loci.** Before rewriting anything, note "
-                "that correlation is the wrong statistic for your claim in every form it can "
-                "take. Over front members it is -1 by construction, since in two objectives "
-                "non-dominance means exactly that one member beats another on one axis and "
-                "loses on the other. Pooled across loci it measures editability. Within a "
-                "locus it measures the bulk trend over all placements, most of which are "
-                "poor on both axes at once — which is why a positive value here is "
-                "unsurprising rather than damaging.\n")
-            out.append(
-                "The trade-off your paper is about lives on the frontier, not in the trend. "
-                "If a design is purer than the efficiency-maximising pick, its efficiency is "
-                "necessarily lower, because the maximum is already taken: buying purity "
-                "costs efficiency. That is a trade-off by definition and it coexists with a "
-                "positive overall correlation.\n")
-            out.append(
-                "So the evidence is the dominance result -- a strictly purer non-dominated "
-                "alternative at 96% of loci, mean gap 0.41 -- not any correlation. Keep the "
-                "claim, and scope the language to the non-dominated set, which is where your "
-                "method operates. Do not report a correlation as support for the premise in "
-                "either direction; report that the efficiency-maximising design is almost "
-                "never the purest one, and by how much.")
+                f"**No conflict at any threshold** ({raw:+.3f} to {top:+.3f}). The dominance "
+                f"results stand on their own, but the trade-off framing does not. Lead with "
+                f"what is measured: the efficiency-maximising design is usually not the "
+                f"purest, and by how much.")
+
     else:
         out.append("\nToo few candidates per locus to estimate the within-locus "
                    "correlation.")

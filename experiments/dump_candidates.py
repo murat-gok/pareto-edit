@@ -108,7 +108,7 @@ def write_atomic(path, obj):
     """Write JSON through a temp file and rename, so `path` is never half-written."""
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, indent=1, ensure_ascii=False)
+        json.dump(obj, fh, indent=1, ensure_ascii=False, default=str)
         fh.flush()
         try:
             os.fsync(fh.fileno())
@@ -117,17 +117,57 @@ def write_atomic(path, obj):
     os.replace(tmp, path)           # atomic on Windows and POSIX
 
 
-def consolidate(ckpt_path, out_path):
+def efficiency_label(args):
+    """The efficiency configuration as a string, derived from the arguments alone.
+
+    This must not read the oracle object: provenance is also written on the
+    --consolidate-only path, which never builds one.
+    """
+    if args.efficiency_model:
+        return f"sequence-trained model ({args.efficiency_model})"
+    if args.efficiency_calibration:
+        return f"surrogate calibrated to BE-dataHIVE ({args.efficiency_calibration})"
+    return "surrogate"
+
+
+def build_provenance(args):
+    return {
+        "efficiency_source": efficiency_label(args),
+        "efficiency_model": args.efficiency_model,
+        "efficiency_calibration": args.efficiency_calibration,
+        "purity_model": "BE-Hive",
+        "celltype": args.celltype,
+        "collapse_pam": bool(args.collapse_pam),
+        "direct_only": bool(args.direct_only),
+        "aggregate_offtarget": bool(args.aggregate_offtarget),
+        "cfd_matrix": args.cfd_matrix,
+        "cfd_pam": args.cfd_pam,
+        "n_requested": args.n,
+        "clinvar": args.clinvar,
+    }
+
+
+def consolidate(ckpt_path, out_path, provenance=None):
+    """Write the consolidated dump.
+
+    The dump records HOW it was made. A candidate file that does not carry its own
+    configuration can be silently compared against one built with different flags --- a
+    different efficiency model, or PAM variants enumerated rather than collapsed --- and
+    the resulting table looks like a scientific finding instead of a mismatch. Every
+    locus record is kept under "loci" so the provenance can sit beside it; the loaders
+    already look inside a "loci" key, so nothing downstream changes.
+    """
     recs, dropped = read_checkpoint(ckpt_path)
-    out = {}
+    loci = {}
     for lab, r in recs.items():
         d = {k: v for k, v in r.items() if k != "locus"}
-        out[lab] = d
+        loci[lab] = d
+    out = {"provenance": provenance or {}, "loci": loci}
     write_atomic(out_path, out)
-    sizes = [len(v.get("candidates", [])) for v in out.values()]
-    print(f"Consolidated {len(out)} loci, {sum(sizes)} candidates -> {out_path}"
+    sizes = [len(v.get("candidates", [])) for v in loci.values()]
+    print(f"Consolidated {len(loci)} loci, {sum(sizes)} candidates -> {out_path}"
           + (f"  ({dropped} incomplete line(s) ignored)" if dropped else ""))
-    return out
+    return loci          # the wrapper is what gets written; callers want the loci
 
 
 # --------------------------------------------------------------- main
@@ -172,7 +212,9 @@ def main():
     ckpt = args.checkpoint or (os.path.splitext(args.out)[0] + ".jsonl")
 
     if args.consolidate_only:
-        consolidate(ckpt, args.out)
+        provenance = build_provenance(args)
+
+        consolidate(ckpt, args.out, provenance)
         return
 
     done, dropped = ({}, 0) if args.no_resume else read_checkpoint(ckpt)
@@ -202,14 +244,12 @@ def main():
     if args.efficiency_model:
         from oracles.deep_efficiency import DeepEfficiencyOracle
         eff_source = DeepEfficiencyOracle.from_pickle(args.efficiency_model)
-        eff_label = f"sequence-trained model ({args.efficiency_model})"
     else:
         eff_source = SurrogateOracle()
-        eff_label = "surrogate"
         if args.efficiency_calibration:
             from oracles.efficiency_calibration import CalibratedEfficiency
             eff_cal = CalibratedEfficiency.load(args.efficiency_calibration)
-            eff_label = f"surrogate calibrated to BE-dataHIVE ({args.efficiency_calibration})"
+    eff_label = efficiency_label(args)
 
     oracle = CompositeOracle(efficiency_source=eff_source,
                              purity_source=behive,
@@ -300,7 +340,8 @@ def main():
                 print(f"  {i}/{len(todo)} | {n_calls} oracle calls | {el/60:.1f} min "
                       f"| ~{left/60:.0f} min left")
 
-    out = consolidate(ckpt, args.out)
+    provenance = build_provenance(args)
+    out = consolidate(ckpt, args.out, provenance)
     if _STOP["flag"]:
         print(f"\nStopped early. {len(out)} loci are safely on disk. "
               "Re-run the same command to continue.")

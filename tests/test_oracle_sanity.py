@@ -39,6 +39,7 @@ from objectives import evaluate, to_human
 BYSTANDER_REPO = os.environ.get("PARETO_EDIT_BYSTANDER", "./be_predict_bystander")
 EFF_MODEL = os.environ.get("PARETO_EDIT_EFF_MODEL", "trained_efficiency.pkl")
 CFD_MATRIX = os.environ.get("PARETO_EDIT_CFD_MATRIX", "mismatch_score.pkl")
+CELLTYPE = os.environ.get("PARETO_EDIT_CELLTYPE", "mES")
 
 TOL = 1e-9
 
@@ -154,9 +155,25 @@ def test_behive_purity_varies():
     snv = a_locus()
     designs = enumerate_designs(snv, collapse_pam=True)
     print("\n[be-hive]")
-    be = BEHiveOracle(repo_bystander=BYSTANDER_REPO, repo_efficiency=None, celltype="mES")
+    print(f"  celltype: {CELLTYPE}")
+    be = BEHiveOracle(repo_bystander=BYSTANDER_REPO, repo_efficiency=None,
+                      celltype=CELLTYPE)
     vals = [be.predict(d, snv).bystander_purity for d in designs]
     check_varies("bystander_purity", vals, designs)
+
+    # Per-editor coverage. BE-Hive models only some (editor, celltype) pairs. An editor
+    # with no model for this celltype must fail loudly here, not quietly return a constant
+    # that would then propagate into every reported number.
+    for ed in sorted({d.editor for d in designs}):
+        sub = [d for d in designs if d.editor == ed]
+        v = [be.predict(d, snv).bystander_purity for d in sub]
+        s_ = spread(v)
+        print(f"    {ed:<12} range={s_:.6f}  n={len(v)}")
+        assert s_ > TOL, (
+            f"editor {ed} returns a constant purity in celltype {CELLTYPE}. BE-Hive "
+            f"models only some (editor, celltype) pairs -- check models.csv. Either drop "
+            f"{ed} from the catalogue for this celltype and say so, or do not report "
+            f"{CELLTYPE} results.")
 
     ed = designs[0].editor
     by_pos = {d.target_pos: be.predict(d, snv).bystander_purity
@@ -185,10 +202,15 @@ def main():
     ap.add_argument("--bystander", default=BYSTANDER_REPO)
     ap.add_argument("--efficiency-model", default=EFF_MODEL)
     ap.add_argument("--cfd-matrix", default=CFD_MATRIX)
+    ap.add_argument("--celltype", default=CELLTYPE,
+                    help="BE-Hive celltype. Not every editor is modelled in every "
+                         "celltype (models.csv has 22 mES entries against 11 HEK293T), "
+                         "so run this before trusting a celltype you have not used.")
     a = ap.parse_args()
     globals()["BYSTANDER_REPO"] = a.bystander
     globals()["EFF_MODEL"] = a.efficiency_model
     globals()["CFD_MATRIX"] = a.cfd_matrix
+    globals()["CELLTYPE"] = a.celltype
 
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = []
