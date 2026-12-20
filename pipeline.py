@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import List
 
+import warnings
+
 import numpy as np
 
 from design_space import Design, SNVContext, enumerate_designs
@@ -56,6 +58,19 @@ class ParetoEditPipeline:
                     cache[key] = evaluate(d, snv, self.oracle)
                 except Exception as e:
                     if type(e).__name__ == "UnsupportedDesign":
+                        # objectives.evaluate returns the MINIMIZATION vector
+                        # (-efficiency, -purity, offtarget), so a large positive entry is the
+                        # worst possible value, not the best. (1.0, 1.0, 1e6) therefore reads
+                        # as efficiency -1, purity -1: strictly worse than any real design on
+                        # every axis, which is what a sentinel for an unmodellable design
+                        # should be. An earlier revision of this file changed it to
+                        # (0.0, 0.0, 1e6) on the mistaken belief that the cache held raw
+                        # values; that is equivalent to efficiency 0 and purity 0 and is
+                        # strictly weaker. The warning is kept: the path never fires under
+                        # --direct-only, and should not fire silently if it ever does.
+                        warnings.warn(
+                            f"oracle cannot model {key}; scored worst on every objective.",
+                            RuntimeWarning, stacklevel=2)
                         cache[key] = np.array([1.0, 1.0, 1e6], dtype=float)
                     else:
                         raise

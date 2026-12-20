@@ -1,10 +1,9 @@
-﻿# Core dependencies
+# Core dependencies
 numpy>=1.26
 scipy>=1.11
 pandas>=2.0
 matplotlib>=3.7
 scikit-learn==1.9.0        # experiments/train_efficiency_model.py (HistGradientBoosting, grouped split)
-requests>=2.31           # data/genome.py Ensembl REST fetch; fetch_be_datahive*.py
 pymoo>=0.6               # optional: HV/IGD cross-validation only
 
 # Optional (real-model biological analysis only; not needed for the surrogate benchmark
@@ -12,3 +11,5 @@ pymoo>=0.6               # optional: HV/IGD cross-validation only
 #   torch>=2.0           # BE-Hive bystander model
 #   torchvision>=0.15    # BE-Hive dependency
 #   pyarrow>=14          # reading BE-dataHIVE parquet shards
+#   requests>=2.31       # experiments/fetch_be_datahive*.py only;
+#                        # data/genome.py uses urllib.request (DEC-12)

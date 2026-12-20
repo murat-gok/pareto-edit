@@ -159,11 +159,11 @@ def main():
               f"coordinates or the assembly are wrong.")
     if errs:
         print(f"{errs} requests failed outright; rerun to fill them in.")
-    print(f"\nThen:\n    python d6_compare.py {os.path.basename(a.candidates)} \\")
-    print(f"        --tool activity_first=d6/picks_activity_first.csv \\")
-    print(f"        --tool precision_first=d6/picks_precision_first.csv \\")
-    print(f"        --tool precision_gated=d6/picks_precision_gated.csv \\")
-    print(f"        --genes {a.out}")
+    # one line: a backslash continuation is bash syntax and fails in PowerShell
+    print(f"\nThen:\n    python d6_compare.py {os.path.basename(a.candidates)} "
+          f"--tool activity_first=d6/picks_activity_first.csv "
+          f"--tool precision_first=d6/picks_precision_first.csv "
+          f"--tool precision_gated=d6/picks_precision_gated.csv --genes {a.out}")
 
 
 if __name__ == "__main__":

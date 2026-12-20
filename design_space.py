@@ -130,6 +130,17 @@ class SNVContext:
         """
         if self.context:
             long_ctx = self.context
+            # strand: antisense lesions are read on the (-) strand.
+            # For a C>T or A>G lesion the editor deaminates on the (-) strand, so the
+            # protospacer runs antisense and the same-identity bystanders a purity model
+            # looks for are antisense bases. The stored context is (+) strand. It is
+            # symmetric about the variant, so complementing it keeps the target base at the
+            # centre index this method expects. Sense lesions (G>A, T>C) are unaffected.
+            # This is the single place every oracle reads the window through, which is why
+            # the correction lives here rather than in whichever code attached the context.
+            if self.target_base and self.alt and self.target_base != self.alt:
+                _c = {"A": "T", "T": "A", "C": "G", "G": "C", "N": "N"}
+                long_ctx = "".join(_c.get(b, "N") for b in reversed(long_ctx))
         else:
             # Synthesize a fixed long neighborhood deterministically from SNV coords.
             # Phase-2 replaces this with real GRCh38 sequence (flank_5 + base + flank_3).

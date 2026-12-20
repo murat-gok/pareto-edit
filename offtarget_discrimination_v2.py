@@ -27,6 +27,8 @@ EFF_KEYS = ("efficiency", "eff", "on_target", "ontarget", "activity", "pred_effi
 PUR_KEYS = ("purity", "pur", "bystander_purity", "product_purity", "pred_purity")
 OFF_KEYS = ("offtarget", "off_target", "off", "offtarget_risk", "off_target_risk",
             "cfd", "cfd_score", "specificity")
+_SOURCE = {"enumeration": False}
+
 DESIGN_LIST_KEYS = ("front", "designs", "pareto", "pareto_front", "solutions",
                     "non_dominated", "members")
 CANDIDATE_KEYS = ("candidates", "all_designs", "enumerated", "feasible", "all")
@@ -91,6 +93,22 @@ def extract(obj):
             kc = _pick(val, CANDIDATE_KEYS)
             if kc and isinstance(val[kc], list):
                 cands = _parse_designs(val[kc])
+        if front is None and cands:
+            # Derive the three-objective front from the enumeration and keep the full
+            # candidate list separately, so the front-only and all-candidate statistics
+            # stay distinct. Collapsing them (an earlier patch set cands to None) made
+            # section 5 report the premise as unmeasurable when the file in fact held
+            # exactly what it needed.
+            def _dom3(a, b):
+                ao, bo = a.get("off"), b.get("off")
+                if ao is None or bo is None:
+                    return dom2(a, b)
+                return ((a["eff"] >= b["eff"] and a["pur"] >= b["pur"] and ao <= bo)
+                        and (a["eff"] > b["eff"] or a["pur"] > b["pur"] or ao < bo))
+            f3 = [d for d in cands if not any(_dom3(o_, d) for o_ in cands if o_ is not d)]
+            yield str(lid), f3, cands
+            _SOURCE["enumeration"] = True
+            continue
         if front:
             yield str(lid), front, cands
 
@@ -102,7 +120,7 @@ def dom2(a, b):
 
 
 def off_justified(designs, eps):
-    """
+    r"""
     Designs kept on the front ONLY by off-target, at tolerance eps.
 
     d qualifies when (a) something 2-dominates it, so it is not on the
@@ -164,7 +182,10 @@ def analyse(path):
     obj = json.load(open(path, encoding="utf-8"))
     loci = list(extract(obj))
     if not loci:
-        raise SystemExit(f"No per-locus design lists found in {path}.")
+        raise SystemExit(
+            f"No per-locus design lists found in {path}.\n"
+            f"Looked for a list under one of: {', '.join(DESIGN_LIST_KEYS)} "
+            f"(a stored front) or {', '.join(CANDIDATE_KEYS)} (a full enumeration).")
 
     L = len(loci)
     total = sum(len(f) for _, f, _ in loci)
@@ -187,7 +208,14 @@ def analyse(path):
     O = []
     w = O.append
     w(f"# Off-target discrimination, v2 — {os.path.basename(path)}\n")
-    w(f"Loci {L} · front designs {total} · mean front {total / L:.2f}\n")
+    if _SOURCE["enumeration"]:
+        w(f"Loci {L} · three-objective front {total} designs · mean {total / L:.2f} "
+          f"per locus, derived from the full enumeration in this file\n")
+        w("The front is computed here rather than read from the file, so it is exact. "
+          "Front-only statistics below describe that front; all-candidate statistics "
+          "describe every enumerated design.\n")
+    else:
+        w(f"Loci {L} · front designs {total} · mean front {total / L:.2f}\n")
 
     # ---- 1. scale
     w("\n## 1. Scale of each axis within a front\n")

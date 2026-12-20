@@ -162,10 +162,10 @@ def main():
         print(f"- {covered}/{len(loci)} loci annotated, **{distinct} distinct genes**")
         print(f"- wrote {out}")
         print(f"\nRerun the comparison with gene-level figures:\n")
-        print(f"    python d6_compare.py {os.path.basename(a.candidates)} \\")
-        print(f"        --tool activity_first=d6/picks_activity_first.csv \\")
-        print(f"        --tool precision_gated=d6/picks_precision_gated.csv \\")
-        print(f"        --genes {out}")
+        # one line: backslash continuation is bash syntax and fails in PowerShell
+        print(f"    python d6_compare.py {os.path.basename(a.candidates)} "
+              f"--tool activity_first=d6/picks_activity_first.csv "
+              f"--tool precision_gated=d6/picks_precision_gated.csv --genes {out}")
         if distinct < len(loci):
             print(f"\nReport the headline percentages at gene level as well as locus level. "
                   f"{len(loci)} loci over {distinct} genes are not {len(loci)} independent "
